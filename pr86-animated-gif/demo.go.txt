@@ -1,0 +1,153 @@
+// Command gifdemo shows animated GIFs in widget.AsyncImage. It is a
+// scratch program for trying the change, not part of the repository.
+//
+//	GIFDEMO_LOG=6s go run ./examples/_gifdemo   # log each frame, then quit
+package main
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/gif"
+	"log"
+	"math"
+	"os"
+	"time"
+
+	"github.com/ironpark/ggui"
+	"github.com/ironpark/ggui/dev/record"
+	"github.com/ironpark/ggui/ui"
+	"github.com/ironpark/ggui/ui/theme"
+	"github.com/ironpark/ggui/widget"
+)
+
+// spinner is a 64×64 GIF of eight dots on nothing, one lit, going round:
+// each frame is cleared before the next.
+func spinner() []byte {
+	pal := color.Palette{color.RGBA{}, color.RGBA{148, 163, 184, 255}, color.RGBA{37, 99, 235, 255}}
+	g := &gif.GIF{Config: image.Config{Width: 64, Height: 64}}
+	for f := range 8 {
+		m := image.NewPaletted(image.Rect(0, 0, 64, 64), pal)
+		for d := range 8 {
+			a := float64(d) * math.Pi / 4
+			cx, cy := 32+22*math.Cos(a), 32+22*math.Sin(a)
+			idx, r := uint8(1), 4.0
+			if d == f {
+				idx, r = 2, 6.5
+			}
+			for y := range 64 {
+				for x := range 64 {
+					if math.Hypot(float64(x)+0.5-cx, float64(y)+0.5-cy) <= r {
+						m.SetColorIndex(x, y, idx)
+					}
+				}
+			}
+		}
+		g.Image = append(g.Image, m)
+		g.Delay = append(g.Delay, 9)
+		g.Disposal = append(g.Disposal, gif.DisposalBackground)
+	}
+	return encode(g)
+}
+
+// bars is a 96×64 GIF that adds a bar with each frame, drawn as that bar
+// alone over what is there, and plays twice.
+func bars() []byte {
+	pal := color.Palette{color.RGBA{241, 245, 249, 255}, color.RGBA{16, 185, 129, 255}}
+	g := &gif.GIF{Config: image.Config{Width: 96, Height: 64}, LoopCount: 1}
+	g.Image = append(g.Image, image.NewPaletted(image.Rect(0, 0, 96, 64), pal))
+	g.Delay = append(g.Delay, 30)
+	g.Disposal = append(g.Disposal, gif.DisposalNone)
+	for i := range 4 {
+		r := image.Rect(8+22*i, 56-12*(i+1), 8+22*i+16, 56)
+		m := image.NewPaletted(r, pal)
+		for p := range m.Pix {
+			m.Pix[p] = 1
+		}
+		g.Image = append(g.Image, m)
+		g.Delay = append(g.Delay, 30)
+		g.Disposal = append(g.Disposal, gif.DisposalNone)
+	}
+	return encode(g)
+}
+
+func encode(g *gif.GIF) []byte {
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, g); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}
+
+var made = map[string][]byte{"spinner": spinner(), "bars": bars()}
+
+func load(ctx context.Context, src string) (image.Image, error) {
+	if data, ok := made[src]; ok {
+		return widget.DecodeFrames(data)
+	}
+	return widget.LoadImage(ctx, src)
+}
+
+var images []*widget.AsyncImageWidget
+
+func shown(src string) *widget.AsyncImageWidget {
+	a := widget.AsyncImage(src).Loader(load)
+	images = append(images, a)
+	return a
+}
+
+func cell(title string, img ggui.Widget, note string) ggui.Widget {
+	return widget.Column(ui.Heading(title), widget.Box(img).Height(120), ui.Caption(note)).Space(1).Align(widget.AlignCenter)
+}
+
+func build() ggui.Widget {
+	file := "assets/demos/todo.gif"
+	if len(os.Args) > 1 {
+		file = os.Args[1]
+	}
+	row := widget.Row(
+		cell("Transparent, cleared each frame", shown("spinner").Size(96, 96).Pixelated(true), "loops for ever"),
+		cell("Each frame a part of the picture", shown("bars").Size(144, 96).Pixelated(true), "plays twice, then stays"),
+		cell("Animated(false)", shown("spinner").Size(96, 96).Pixelated(true).Animated(false), "its first frame"),
+	).Space(4).Justify(widget.JustifyCenter)
+	return theme.Provide(ggui.Const(theme.Default()), widget.Box(widget.Column(
+		ui.Title("widget.AsyncImage plays animated GIFs"),
+		row,
+		shown(file).Height(260),
+		ui.Caption(file),
+	).Space(2).Align(widget.AlignCenter)).Pad(24).Fill(color.White))
+}
+
+func init() {
+	record.Register(record.Tour{
+		Size:  ggui.Sz(760, 560),
+		Scale: 2,
+		FPS:   20,
+		Build: build,
+		Script: func(r *record.Recorder) {
+			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+				r.Probe().Frame()
+				ready := true
+				for _, a := range images {
+					ready = ready && a.Status() == ggui.Ready
+				}
+				if ready {
+					break
+				}
+			}
+			r.Hold(4 * time.Second)
+		},
+	})
+}
+
+func main() {
+	record.Main()
+	app := ggui.New(ggui.Config{Title: "ggui · animated GIF", Width: 760, Height: 560, Resizable: true}, build)
+	if d, err := time.ParseDuration(os.Getenv("GIFDEMO_LOG")); err == nil {
+		time.AfterFunc(d, app.Quit)
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
