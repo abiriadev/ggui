@@ -106,7 +106,11 @@ narrow there: `widget.Center(widget.Box(form).MaxWidth(640))`.
 `Stack` layers base children at the top-left and takes the largest base
 child's size unless `.Expand()` is set. Attach a badge with
 `widget.Stack(page).Over(badge)` or a background with `.Under(background)`.
-These layers take the resolved stack size without inflating it. `Align` fills available space and positions its child by fraction
+These layers take the resolved stack size without inflating it. `Over` takes
+optional `ggui.EdgeInsets`; a negative inset lets the layer reach past that
+edge, as a status dot does on the corner of an avatar:
+`Over(widget.Align(dot).Right().Bottom(), ggui.EdgeInsets{Right: -3, Bottom: -3})`.
+`Align` fills available space and positions its child by fraction
 (`.At(0.25, 1)`) or edge (`.Bottom().Right()`); wrapped in `widget.Hug`,
 `widget.HugX` or `widget.HugY` it hugs the child on both axes or one instead
 of expanding (see [Hugging and filling](#hugging-and-filling)).
@@ -257,6 +261,10 @@ fit, for tags and toolbars; `.Gap(v)` spaces both axes, `.RunGap(v)` the
 lines alone, `.Align(...)` places children within their line. `Grid(cols,
 ...)` deals children into equal-width columns, each given its cell width
 tight so columns line up, with rows as tall as their tallest cell.
+`GridFill(minWidth, ...)`, or `.MinColumnWidth(w)` on a grid, takes as many
+columns as fit with none narrower than that, as CSS's
+`repeat(auto-fill, minmax(w, 1fr))` does: a gallery of cards gains columns
+as the window widens, and the cards stretch to fill each row.
 
 ## Popups
 
